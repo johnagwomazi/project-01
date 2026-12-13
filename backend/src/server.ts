@@ -1,10 +1,9 @@
 import express from "express"
-import "dotenv/config";
+import {env} from "./config/env.js"
 const app = express()
 
-const PORT = Number(process.env.PORT) || 5000;
-
 app.use(express.json())
+
 
 app.get("/", (req, res) => {
     res.status(200).json({
@@ -13,6 +12,7 @@ app.get("/", (req, res) => {
     })
 })
 
-app.listen(PORT, ()=>{
-    console.log(`running on port:${PORT}`)
+app.listen(env.port, ()=>{
+    console.log(`running on port:${env.port}`)
+    console.log(`environment:${env.nodeEnv}`)
 })
