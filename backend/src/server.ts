@@ -1,16 +1,19 @@
 import express from "express"
 import helmet from "helmet"
 import cors from "cors"
+import { rateLimiter } from "./middleware/rateLimiter.js";
 import {env} from "./config/env.js"
 const app = express()
 
-app.use(express.json())
 app.use(helmet())
+app.use(express.json())
 
 app.use(cors({
     origin: env.frontendUrl,
     methods:["GET", "POST", "PUT", "PATCH", "DELETE"],
 }))
+
+app.use(rateLimiter)
 
 app.get("/", (req, res) => {
     res.status(200).json({
