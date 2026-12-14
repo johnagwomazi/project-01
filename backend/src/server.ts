@@ -4,6 +4,7 @@ import cors from "cors"
 import { rateLimiter } from "./middleware/rateLimiter.js";
 import { hppProtection } from "./middleware/hpp.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import { AppError } from "./utils/AppError.js";
 import {env} from "./config/env.js"
 import { notFound } from "./middleware/notFound.js";
 const app = express()
@@ -25,6 +26,10 @@ app.get("/", (req, res) => {
         success: true,
         message:"API is running!"
     })
+})
+
+app.get("/test-app-error", (_req, _res, next) => {
+    next(new AppError("you are not authorized", 403))
 })
 
 app.use(notFound)
