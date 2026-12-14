@@ -7,6 +7,9 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { AppError } from "./utils/AppError.js";
 import {env} from "./config/env.js"
 import { notFound } from "./middleware/notFound.js";
+import { validate } from "./middleware/validation.js";
+import { registerSchema } from "./validations/auth.validation.js";
+import { success } from "zod";
 const app = express()
 
 app.use(helmet())
@@ -28,8 +31,12 @@ app.get("/", (req, res) => {
     })
 })
 
-app.get("/test-app-error", (_req, _res, next) => {
-    next(new AppError("you are not authorized", 403))
+app.post("/test-validation", validate(registerSchema),(req, res) => {
+    res.status(200).json({
+        success:true,
+        message: "validation successful",
+        data: req.body,
+    })
 })
 
 app.use(notFound)
