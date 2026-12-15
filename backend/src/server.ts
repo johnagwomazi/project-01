@@ -7,12 +7,10 @@ import cors from "cors";
 import { rateLimiter } from "./middleware/rateLimiter.js";
 import { hppProtection } from "./middleware/hpp.js";
 import { errorHandler } from "./middleware/errorHandler.js";
-import { AppError } from "./utils/AppError.js";
 import { env } from "./config/env.js";
 import { notFound } from "./middleware/notFound.js";
 import { validate } from "./middleware/validation.js";
 import { registerSchema } from "./validations/auth.validation.js";
-import { success } from "zod";
 import { connectDB } from "./config/db.js";
 const app = express();
 
@@ -37,13 +35,6 @@ app.get("/", (req, res) => {
   });
 });
 
-app.post("/test-validation", validate(registerSchema), (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "validation successful",
-    data: req.body,
-  });
-});
 
 app.use(notFound);
 app.use(errorHandler);
