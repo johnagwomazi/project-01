@@ -9,9 +9,9 @@ import { hppProtection } from "./middleware/hpp.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { env } from "./config/env.js";
 import { notFound } from "./middleware/notFound.js";
-import { validate } from "./middleware/validation.js";
-import { registerSchema } from "./validations/auth.validation.js";
 import { connectDB } from "./config/db.js";
+import authRoutes from "./routes/auth.routes.js"
+
 const app = express();
 
 app.use(helmet());
@@ -28,13 +28,15 @@ app.use(rateLimiter);
 
 app.use(hppProtection);
 
+
 app.get("/", (req, res) => {
-  res.status(200).json({
+    res.status(200).json({
     success: true,
     message: "API is running!",
-  });
+});
 });
 
+app.use("/api/auth", authRoutes)
 
 app.use(notFound);
 app.use(errorHandler);
