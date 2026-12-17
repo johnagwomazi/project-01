@@ -1,9 +1,16 @@
 import type { Request, Response, NextFunction } from "express";
 import { User } from "../models/User.js";
 import { AppError } from "../utils/AppError.js";
-import type { RegisterInput, LoginInput, } from "../validations/auth.validation.js";
+import type {
+  RegisterInput,
+  LoginInput,
+} from "../validations/auth.validation.js";
 import { RefreshSession } from "../models/RefreshSesssion.js";
-import { generateAccessToken, generateRefreshToken, hashRefreshToken, } from "../utils/token.js";
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  hashRefreshToken,
+} from "../utils/token.js";
 import { env } from "../config/env.js";
 import { CookieOptions } from "express";
 import { success } from "zod";
@@ -62,41 +69,42 @@ export const login = async (
       throw new AppError("Invalid email or password", 401);
     }
 
-    const accessToken = generateAccessToken(user.id)
+    const accessToken = generateAccessToken(user.id);
 
-    const refreshToken = generateRefreshToken()
+    const refreshToken = generateRefreshToken();
 
-    const tokenHash = hashRefreshToken(refreshToken)
+    const tokenHash = hashRefreshToken(refreshToken);
 
-    const expiresAt = new Date( Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000 )
+    const expiresAt = new Date(
+      Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
+    );
 
     await RefreshSession.create({
-        userId: user._id,
-        tokenHash,
-        expiresAt,
-    })
+      userId: user._id,
+      tokenHash,
+      expiresAt,
+    });
 
     res.cookie("refreshToken", refreshToken, {
-        httpOnly: true,
-        secure: env.nodeEnv === "production",
-        sameSite: "lax",
-        maxAge: env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
-        path: "/api/auth",
-    })
+      httpOnly: true,
+      secure: env.nodeEnv === "production",
+      sameSite: "lax",
+      maxAge: env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
+      path: "/api/auth",
+    });
 
     res.status(200).json({
-        success: true,
-        message: "Login successful",
-        data: {
-            user: {
-                id: user.id,
-                name:user.name,
-                email: user.email,
-            },
-            accessToken,
-        }
-    })
-    
+      success: true,
+      message: "Login successful",
+      data: {
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+        },
+        accessToken,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -105,17 +113,17 @@ export const login = async (
 export const refresh = async (
   req: Request,
   res: Response,
-  next: NextFunction
-): Promise<void>=>{
+  next: NextFunction,
+): Promise<void> => {
   try {
-    const refreshToken = req.cookies?.refreshToken
+    const refreshToken = req.cookies?.refreshToken;
 
-    if(!refreshToken || typeof refreshToken !== "string"){
-      throw new AppError("Refresh token required", 401)
+    if (!refreshToken || typeof refreshToken !== "string") {
+      throw new AppError("Refresh token required", 401);
     }
 
-    const tokenHash = hashRefreshToken(refreshToken)
-    const now = new Date()
+    const tokenHash = hashRefreshToken(refreshToken);
+    const now = new Date();
 
     //automatically revoke the old session if it is still valid
 
@@ -123,52 +131,118 @@ export const refresh = async (
       {
         tokenHash,
         revokedAt: null,
-        expiresAt: { $gt:now },
+        expiresAt: { $gt: now },
       },
 
       {
-        $set: { revokedAt: now},
+        $set: { revokedAt: now },
       },
 
-      {new:true}
-    )
+      { new: true },
+    );
 
-    if(!session){
-      throw new AppError ("invalid or expired refresh token", 401)
+    if (!session) {
+      throw new AppError("invalid or expired refresh token", 401);
     }
 
-    const newRefreshToken = generateRefreshToken()
+    const newRefreshToken = generateRefreshToken();
 
-    const newTokenHash = hashRefreshToken(newRefreshToken)
+    const newTokenHash = hashRefreshToken(newRefreshToken);
 
     const expiresAt = new Date(
-      Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000
-    )
+      Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
+    );
 
     await RefreshSession.create({
       userId: session.userId,
       tokenHash: newTokenHash,
-      expiresAt
-    })
+      expiresAt,
+    });
 
-    const accessToken = generateAccessToken(session.userId.toString())
+    const accessToken = generateAccessToken(session.userId.toString());
 
     const CookieOptions: CookieOptions = {
       httpOnly: true,
       secure: env.nodeEnv === "production",
       sameSite: "lax",
-      maxAge: env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000, 
-      path:"/api/auth",
-    }
+      maxAge: env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
+      path: "/api/auth",
+    };
 
-    res.cookie("refreshToken", newRefreshToken, CookieOptions)
+    res.cookie("refreshToken", newRefreshToken, CookieOptions);
 
     res.status(200).json({
       success: true,
       message: "token refreshed successfully",
       data: { accessToken },
-    })
-  } catch (error){
-      next(error)
+    });
+  } catch (error) {
+    next(error);
   }
-}
+};
+
+export const logout = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const refreshToken = req.cookies?.refreshToken;
+
+    if (refreshToken && typeof refreshToken === "string") {
+      const tokenHash = hashRefreshToken(refreshToken);
+
+      await RefreshSession.updateOne(
+        {
+          tokenHash,
+          revokedAt: null,
+        },
+        {
+          $set: { revokedAt: new Date() },
+        },
+      );
+    }
+
+    res.clearCookie("refreshToken", {
+      httpOnly: true,
+      secure: env.nodeEnv === "production",
+      sameSite: "lax",
+      path: "/api/auth",
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Logout successful",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+export const getCurrentUser = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const userId = res.locals.userId as string;
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      throw new AppError("User not found", 404);
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
