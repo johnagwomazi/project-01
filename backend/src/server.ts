@@ -11,6 +11,7 @@ import { env } from "./config/env.js";
 import { notFound } from "./middleware/notFound.js";
 import { connectDB } from "./config/db.js";
 import authRoutes from "./routes/auth.routes.js"
+import cookieParser from "cookie-parser";
 
 const app = express();
 
@@ -28,6 +29,7 @@ app.use(rateLimiter);
 
 app.use(hppProtection);
 
+app.use(cookieParser())
 
 app.get("/", (req, res) => {
     res.status(200).json({

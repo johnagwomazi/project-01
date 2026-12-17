@@ -5,6 +5,8 @@ import type { RegisterInput, LoginInput, } from "../validations/auth.validation.
 import { RefreshSession } from "../models/RefreshSesssion.js";
 import { generateAccessToken, generateRefreshToken, hashRefreshToken, } from "../utils/token.js";
 import { env } from "../config/env.js";
+import { CookieOptions } from "express";
+import { success } from "zod";
 
 export const register = async (
   req: Request<{}, {}, RegisterInput>,
@@ -99,3 +101,74 @@ export const login = async (
     next(error);
   }
 };
+
+export const refresh = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void>=>{
+  try {
+    const refreshToken = req.cookies?.refreshToken
+
+    if(!refreshToken || typeof refreshToken !== "string"){
+      throw new AppError("Refresh token required", 401)
+    }
+
+    const tokenHash = hashRefreshToken(refreshToken)
+    const now = new Date()
+
+    //automatically revoke the old session if it is still valid
+
+    const session = await RefreshSession.findOneAndUpdate(
+      {
+        tokenHash,
+        revokedAt: null,
+        expiresAt: { $gt:now },
+      },
+
+      {
+        $set: { revokedAt: now},
+      },
+
+      {new:true}
+    )
+
+    if(!session){
+      throw new AppError ("invalid or expired refresh token", 401)
+    }
+
+    const newRefreshToken = generateRefreshToken()
+
+    const newTokenHash = hashRefreshToken(newRefreshToken)
+
+    const expiresAt = new Date(
+      Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000
+    )
+
+    await RefreshSession.create({
+      userId: session.userId,
+      tokenHash: newTokenHash,
+      expiresAt
+    })
+
+    const accessToken = generateAccessToken(session.userId.toString())
+
+    const CookieOptions: CookieOptions = {
+      httpOnly: true,
+      secure: env.nodeEnv === "production",
+      sameSite: "lax",
+      maxAge: env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000, 
+      path:"/api/auth",
+    }
+
+    res.cookie("refreshToken", newRefreshToken, CookieOptions)
+
+    res.status(200).json({
+      success: true,
+      message: "token refreshed successfully",
+      data: { accessToken },
+    })
+  } catch (error){
+      next(error)
+  }
+}
