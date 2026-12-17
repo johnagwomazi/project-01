@@ -1,10 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { User } from "../models/User.js";
 import { AppError } from "../utils/AppError.js";
-import type {
-  RegisterInput,
-  LoginInput,
-} from "../validations/auth.validation.js";
+import type { RegisterInput, LoginInput, } from "../validations/auth.validation.js";
 
 export const register = async (
   req: Request<{}, {}, RegisterInput>,
