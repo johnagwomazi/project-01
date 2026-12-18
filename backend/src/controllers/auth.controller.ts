@@ -114,6 +114,7 @@ export const login = async (
   }
 };
 
+
 export const refresh = async (
   req: Request,
   res: Response,
@@ -126,10 +127,11 @@ export const refresh = async (
       throw new AppError("Refresh token required", 401);
     }
 
+    // Step 1: Hash the incoming refresh token.
     const tokenHash = hashRefreshToken(refreshToken);
     const now = new Date();
 
-    // Atomically revoke the existing refresh session.
+    // Step 2: Find and atomically revoke the active session.
     const session = await RefreshSession.findOneAndUpdate(
       {
         tokenHash,
@@ -142,11 +144,33 @@ export const refresh = async (
       { new: true },
     );
 
+    // Step 3: Detect reuse if no active session was found.
     if (!session) {
+      const previousSession = await RefreshSession.findOne({
+        tokenHash,
+      });
+
+      if (previousSession?.revokedAt) {
+        await RefreshSession.updateMany(
+          {
+            familyId: previousSession.familyId,
+            revokedAt: null,
+          },
+          {
+            $set: { revokedAt: new Date() },
+          },
+        );
+
+        throw new AppError(
+          "Refresh token reuse detected. Please log in again.",
+          401,
+        );
+      }
+
       throw new AppError("Invalid or expired refresh token", 401);
     }
 
-    // Generate a replacement token within the same family.
+    // Step 4: Generate a replacement refresh token.
     const newRefreshToken = generateRefreshToken();
     const newTokenHash = hashRefreshToken(newRefreshToken);
 
@@ -154,6 +178,7 @@ export const refresh = async (
       Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
     );
 
+    // Step 5: Preserve the original token family.
     await RefreshSession.create({
       userId: session.userId,
       familyId: session.familyId,
