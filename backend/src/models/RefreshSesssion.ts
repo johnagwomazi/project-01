@@ -1,58 +1,49 @@
-import { model, Schema, Types } from "mongoose"
-import { required } from "zod/mini"
+import mongoose, { Schema, Types } from "mongoose";
 
 interface IRefreshSession {
-    userId: Types.ObjectId
-    familyId: string
-    tokenHash: string
-    expiresAt:Date
-    revokedAt:Date|null
+  userId: Types.ObjectId;
+  familyId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
 }
 
 const refreshSessionSchema = new Schema<IRefreshSession>(
-    {
-        userId: {
-            type: Schema.Types.ObjectId,
-            ref: "User",
-            required: true,
-        },
-
-        familyId: {
-            type: String,
-            required: true,
-            index: true,
-        },
-
-        tokenHash: {
-            type: String,
-            required: true,
-            unique: true,
-        },
-
-        expiresAt: {
-            type: Date,
-            required: true,
-        },
-
-        revokedAt: {
-            type: Date,
-            default: null
-        },
-
+  {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
     },
+    familyId: {
+      type: String,
+      required: true,
+      index: true,
+    },
+    tokenHash: {
+      type: String,
+      required: true,
+      unique: true,
+    },
+    expiresAt: {
+      type: Date,
+      required: true,
+    },
+    revokedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  },
+);
 
-    {
-        timestamps: true,
-    }
-)
+refreshSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-//automatically remove expired session records
-refreshSessionSchema.index(
-    { expiresAt: 1},
-    {expireAfterSeconds: 0},
-)
+const RefreshSession = mongoose.model<IRefreshSession>(
+  "RefreshSession",
+  refreshSessionSchema,
+);
 
-export const RefreshSession = model<IRefreshSession>(
-    "RefreshSession",
-    refreshSessionSchema
-)
+export default RefreshSession;

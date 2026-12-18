@@ -1,20 +1,22 @@
-import type { Request, Response, NextFunction } from "express";
+import type { Request, Response, NextFunction, CookieOptions } from "express";
+import { randomUUID } from "node:crypto";
+
 import { User } from "../models/User.js";
+import RefreshSession from "../models/RefreshSesssion.js";
 import { AppError } from "../utils/AppError.js";
+
 import type {
   RegisterInput,
   LoginInput,
 } from "../validations/auth.validation.js";
-import { RefreshSession } from "../models/RefreshSesssion.js";
+
 import {
   generateAccessToken,
   generateRefreshToken,
   hashRefreshToken,
 } from "../utils/token.js";
+
 import { env } from "../config/env.js";
-import { CookieOptions } from "express";
-import { randomUUID } from "node:crypto";
-import { success } from "zod";
 
 export const register = async (
   req: Request<{}, {}, RegisterInput>,
@@ -73,8 +75,8 @@ export const login = async (
     const accessToken = generateAccessToken(user.id);
 
     const refreshToken = generateRefreshToken();
-
     const tokenHash = hashRefreshToken(refreshToken);
+    const familyId = randomUUID();
 
     const expiresAt = new Date(
       Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
@@ -82,6 +84,7 @@ export const login = async (
 
     await RefreshSession.create({
       userId: user._id,
+      familyId,
       tokenHash,
       expiresAt,
     });
@@ -126,44 +129,41 @@ export const refresh = async (
     const tokenHash = hashRefreshToken(refreshToken);
     const now = new Date();
 
-    //automatically revoke the old session if it is still valid
-
+    // Atomically revoke the existing refresh session.
     const session = await RefreshSession.findOneAndUpdate(
       {
         tokenHash,
         revokedAt: null,
         expiresAt: { $gt: now },
       },
-
       {
         $set: { revokedAt: now },
       },
-
       { new: true },
     );
 
     if (!session) {
-      throw new AppError("invalid or expired refresh token", 401);
+      throw new AppError("Invalid or expired refresh token", 401);
     }
 
-    const familyId = randomUUID();
-
-    const refreshToken = generateRefreshToken();
-    const tokenHash = hashRefreshToken(refreshToken);
+    // Generate a replacement token within the same family.
+    const newRefreshToken = generateRefreshToken();
+    const newTokenHash = hashRefreshToken(newRefreshToken);
 
     const expiresAt = new Date(
       Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
     );
 
     await RefreshSession.create({
-      userId: user._id,
-      familyId,
-      tokenHash,
+      userId: session.userId,
+      familyId: session.familyId,
+      tokenHash: newTokenHash,
       expiresAt,
     });
+
     const accessToken = generateAccessToken(session.userId.toString());
 
-    const CookieOptions: CookieOptions = {
+    const cookieOptions: CookieOptions = {
       httpOnly: true,
       secure: env.nodeEnv === "production",
       sameSite: "lax",
@@ -171,12 +171,14 @@ export const refresh = async (
       path: "/api/auth",
     };
 
-    res.cookie("refreshToken", newRefreshToken, CookieOptions);
+    res.cookie("refreshToken", newRefreshToken, cookieOptions);
 
     res.status(200).json({
       success: true,
-      message: "token refreshed successfully",
-      data: { accessToken },
+      message: "Token refreshed successfully",
+      data: {
+        accessToken,
+      },
     });
   } catch (error) {
     next(error);
@@ -220,7 +222,6 @@ export const logout = async (
     next(error);
   }
 };
-
 
 export const getCurrentUser = async (
   req: Request,
