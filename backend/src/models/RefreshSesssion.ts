@@ -1,7 +1,9 @@
 import { model, Schema, Types } from "mongoose"
+import { required } from "zod/mini"
 
 interface IRefreshSession {
     userId: Types.ObjectId
+    familyId: string
     tokenHash: string
     expiresAt:Date
     revokedAt:Date|null
@@ -13,6 +15,12 @@ const refreshSessionSchema = new Schema<IRefreshSession>(
             type: Schema.Types.ObjectId,
             ref: "User",
             required: true,
+        },
+
+        familyId: {
+            type: String,
+            required: true,
+            index: true,
         },
 
         tokenHash: {

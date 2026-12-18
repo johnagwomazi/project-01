@@ -13,6 +13,7 @@ import {
 } from "../utils/token.js";
 import { env } from "../config/env.js";
 import { CookieOptions } from "express";
+import { randomUUID } from "node:crypto";
 import { success } from "zod";
 
 export const register = async (
@@ -145,20 +146,21 @@ export const refresh = async (
       throw new AppError("invalid or expired refresh token", 401);
     }
 
-    const newRefreshToken = generateRefreshToken();
+    const familyId = randomUUID();
 
-    const newTokenHash = hashRefreshToken(newRefreshToken);
+    const refreshToken = generateRefreshToken();
+    const tokenHash = hashRefreshToken(refreshToken);
 
     const expiresAt = new Date(
       Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
     );
 
     await RefreshSession.create({
-      userId: session.userId,
-      tokenHash: newTokenHash,
+      userId: user._id,
+      familyId,
+      tokenHash,
       expiresAt,
     });
-
     const accessToken = generateAccessToken(session.userId.toString());
 
     const CookieOptions: CookieOptions = {
