@@ -1,6 +1,5 @@
 import type { Request, Response, NextFunction, CookieOptions } from "express";
-import { randomUUID } from "node:crypto";
-
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { User } from "../models/User.js";
 import RefreshSession from "../models/RefreshSesssion.js";
 import { AppError } from "../utils/AppError.js";
@@ -78,6 +77,9 @@ export const login = async (
     const tokenHash = hashRefreshToken(refreshToken);
     const familyId = randomUUID();
 
+    const csrfToken = randomBytes(32).toString("hex");
+    const csrfTokenHash = createHash("sha256").update(csrfToken).digest("hex");
+
     const expiresAt = new Date(
       Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
     );
@@ -86,6 +88,7 @@ export const login = async (
       userId: user._id,
       familyId,
       tokenHash,
+      csrfTokenHash,
       expiresAt,
     });
 
@@ -107,12 +110,14 @@ export const login = async (
           email: user.email,
         },
         accessToken,
+        csrfToken,
       },
     });
   } catch (error) {
     next(error);
   }
 };
+
 
 
 export const refresh = async (
@@ -127,25 +132,75 @@ export const refresh = async (
       throw new AppError("Refresh token required", 401);
     }
 
-    // Step 1: Hash the incoming refresh token.
     const tokenHash = hashRefreshToken(refreshToken);
     const now = new Date();
 
-    // Step 2: Find and atomically revoke the active session.
-    const session = await RefreshSession.findOneAndUpdate(
-      {
-        tokenHash,
-        revokedAt: null,
-        expiresAt: { $gt: now },
-      },
-      {
-        $set: { revokedAt: now },
-      },
-      { new: true },
-    );
+    const dbSession = await RefreshSession.db.startSession();
 
-    // Step 3: Detect reuse if no active session was found.
-    if (!session) {
+    let sessionFound = false;
+    let newRefreshToken = "";
+    let newCsrfToken = "";
+    let accessToken = "";
+
+    try {
+      await dbSession.withTransaction(async () => {
+        const session = await RefreshSession.findOneAndUpdate(
+          {
+            tokenHash,
+            revokedAt: null,
+            expiresAt: { $gt: now },
+          },
+          {
+            $set: { revokedAt: now },
+          },
+          {
+            new: true,
+            session: dbSession,
+          },
+        );
+
+        if (!session) {
+          return;
+        }
+
+        sessionFound = true;
+
+        newRefreshToken = generateRefreshToken();
+
+        const newTokenHash = hashRefreshToken(newRefreshToken);
+
+        newCsrfToken = randomBytes(32).toString("hex");
+
+        const csrfTokenHash = createHash("sha256")
+          .update(newCsrfToken)
+          .digest("hex");
+
+        const expiresAt = new Date(
+          Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
+        );
+
+        await RefreshSession.create(
+          [
+            {
+              userId: session.userId,
+              familyId: session.familyId,
+              tokenHash: newTokenHash,
+              csrfTokenHash,
+              expiresAt,
+            },
+          ],
+          {
+            session: dbSession,
+          },
+        );
+
+        accessToken = generateAccessToken(session.userId.toString());
+      });
+    } finally {
+      await dbSession.endSession();
+    }
+
+    if (!sessionFound) {
       const previousSession = await RefreshSession.findOne({
         tokenHash,
       });
@@ -170,24 +225,6 @@ export const refresh = async (
       throw new AppError("Invalid or expired refresh token", 401);
     }
 
-    // Step 4: Generate a replacement refresh token.
-    const newRefreshToken = generateRefreshToken();
-    const newTokenHash = hashRefreshToken(newRefreshToken);
-
-    const expiresAt = new Date(
-      Date.now() + env.refreshTokenExpiresInDays * 24 * 60 * 60 * 1000,
-    );
-
-    // Step 5: Preserve the original token family.
-    await RefreshSession.create({
-      userId: session.userId,
-      familyId: session.familyId,
-      tokenHash: newTokenHash,
-      expiresAt,
-    });
-
-    const accessToken = generateAccessToken(session.userId.toString());
-
     const cookieOptions: CookieOptions = {
       httpOnly: true,
       secure: env.nodeEnv === "production",
@@ -203,12 +240,14 @@ export const refresh = async (
       message: "Token refreshed successfully",
       data: {
         accessToken,
+        csrfToken: newCsrfToken,
       },
     });
   } catch (error) {
     next(error);
   }
 };
+
 
 export const logout = async (
   req: Request,

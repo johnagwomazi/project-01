@@ -4,6 +4,7 @@ interface IRefreshSession {
   userId: Types.ObjectId;
   familyId: string;
   tokenHash: string;
+  csrfTokenHash: string;
   expiresAt: Date;
   revokedAt: Date | null;
 }
@@ -24,6 +25,10 @@ const refreshSessionSchema = new Schema<IRefreshSession>(
       type: String,
       required: true,
       unique: true,
+    },
+    csrfTokenHash: {
+      type: String,
+      required: true,
     },
     expiresAt: {
       type: Date,
