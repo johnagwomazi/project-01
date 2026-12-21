@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { Goal } from "../models/Goal.js";
 import { AppError } from "../utils/AppError.js";
-import type { CreateGoalInput } from "../validations/goal.validation.js"
+import type { CreateGoalInput, updateGoalInput } from "../validations/goal.validation.js";
 import { success } from "zod";
 
 
@@ -86,7 +86,7 @@ export const getGoalById = async (
 
 
 export const updateGoal = async (
-    req: Request<{goalId: string}, {}, Partial<CreateGoalInput>>,
+    req: Request<{goalId: string}, {}, Partial<updateGoalInput>>,
     res: Response,
     next: NextFunction,
 ): Promise<void> => {
@@ -146,3 +146,5 @@ export const deleteGoal = async (
         next(error)
     }
 }
+
+
