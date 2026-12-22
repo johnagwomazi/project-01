@@ -12,6 +12,7 @@ import { notFound } from "./middleware/notFound.js";
 import { connectDB } from "./config/db.js";
 import authRoutes from "./routes/auth.routes.js"
 import cookieParser from "cookie-parser";
+import goalRoutes from "./routes/goal.routes.js"
 
 const app = express();
 
@@ -39,6 +40,8 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/auth", authRoutes)
+app.use("/api/goals", goalRoutes)
+
 
 app.use(notFound);
 app.use(errorHandler);

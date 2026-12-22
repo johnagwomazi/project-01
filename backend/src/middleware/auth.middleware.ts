@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyAccessToken } from "../utils/token.js";
 import { AppError } from "../utils/AppError.js";
-import { decode } from "node:punycode";
 
 
 export const authenticate = (
@@ -12,11 +11,11 @@ export const authenticate = (
     try {
         const authorization = req.headers.authorization
 
-        if(!authorization || !authorization.startsWith("Bearer")){
+        if(!authorization || !authorization.startsWith("Bearer ")){
             throw new AppError("Authentication Required", 401)
         }
 
-        const token = authorization.split("")[1]
+        const token = authorization.split(" ")[1]
 
         if(!token){
             throw new AppError("Authentication required", 401)

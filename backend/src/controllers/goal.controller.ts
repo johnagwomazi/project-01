@@ -86,37 +86,42 @@ export const getGoalById = async (
 
 
 export const updateGoal = async (
-    req: Request<{goalId: string}, {}, Partial<updateGoalInput>>,
-    res: Response,
-    next: NextFunction,
+  req: Request<{ goalId: string }, {}, updateGoalInput>,
+  res: Response,
+  next: NextFunction,
 ): Promise<void> => {
-    try {
-        const { goalId } = req.params
+  try {
+    const { goalId } = req.params;
 
-        const userId = res.locals.userIs as string
+    const userId = res.locals.userId as string;
 
-        const updatedGoal = await Goal.findOneAndUpdate(
-            { _id: goalId, userId },
-            { $set: req.body },
-            {
-                new: true,
-                runValidators: true
-            }
-        )
+    const updatedGoal = await Goal.findOneAndUpdate(
+      {
+        _id: goalId,
+        userId,
+      },
+      {
+        $set: req.body,
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      },
+    );
 
-        if(!updatedGoal){
-            throw new AppError("Goal not found", 404)
-        }
-
-        res.status(200).json({
-            success: true,
-            message: "Goal updated successfully",
-            data: updatedGoal,
-        })
-    } catch (error) {
-        next(error)
+    if (!updatedGoal) {
+      throw new AppError("Goal not found", 404);
     }
-}
+
+    res.status(200).json({
+      success: true,
+      message: "Goal updated successfully",
+      data: updatedGoal,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 
 export const deleteGoal = async (
