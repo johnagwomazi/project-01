@@ -13,3 +13,12 @@ export const createSubGoalSchema = z.object({
 
 
 export type CreateSubGoalInput = z.infer<typeof createSubGoalSchema>
+
+export const updateSubGoalSchema = createSubGoalSchema.partial().refine(
+    (data) => Object.keys(data).length > 0, 
+    {
+        message: "At least one field must be provied for update",
+    }
+) 
+
+export type UpdateSubGoalInput = z.infer<typeof updateSubGoalSchema>
