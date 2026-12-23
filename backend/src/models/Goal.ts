@@ -1,14 +1,16 @@
 import { Schema, model, Types } from "mongoose";
-import { required } from "zod/mini";
+
 
 interface IGoal{
     title: string
     description?: string
     userId: Types.ObjectId
     status: "active" | "completed" | "paused"
+    startDate?: Date
+    targetDate?: Date
 }
 
-const goalSchema = new Schema({
+const goalSchema = new Schema<IGoal>({
     title: {
         type: String,
         required: true,
@@ -31,10 +33,18 @@ const goalSchema = new Schema({
         enum: ["active", "completed", "paused"],
         default: "active",
     },
+
+    startDate: {
+        type: Date,
+    },
+
+    targetDate: {
+        type: Date,
+    },
 },
 
 {
     timestamps: true,
 },)
 
-export const Goal = model("Goal", goalSchema)
+export const Goal = model<IGoal>("Goal", goalSchema)
