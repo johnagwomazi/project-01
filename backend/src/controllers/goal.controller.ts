@@ -76,7 +76,7 @@ export const getGoalById = async (
          }
 
          res.status(200).json({
-            sucess:true,
+            success:true,
             data: goal,
          })
     } catch (error) {
