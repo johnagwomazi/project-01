@@ -1,13 +1,14 @@
 import type { Request, Response, NextFunction } from "express";
+import mongoose from "mongoose";
+
 import { Goal } from "../models/Goal.js";
 import { SubGoal } from "../models/SubGoal.js";
 import { AppError } from "../utils/AppError.js";
+
 import type {
   CreateSubGoalInput,
   UpdateSubGoalInput,
 } from "../validations/subGoal.validation.js";
-import mongoose from "mongoose";
-import { getGoalById } from "./goal.controller.js";
 
 export const createSubGoal = async (
   req: Request<{ goalId: string }, {}, CreateSubGoalInput>,
@@ -16,7 +17,6 @@ export const createSubGoal = async (
 ): Promise<void> => {
   try {
     const { goalId } = req.params;
-
     const userId = res.locals.userId as string;
 
     const { title, description, startDate, dueDate } = req.body;
@@ -30,14 +30,29 @@ export const createSubGoal = async (
       throw new AppError("Goal not found", 404);
     }
 
-    const existingSubGoals = await SubGoal.find({
+    if (goal.status !== "active") {
+      throw new AppError(
+        "Cannot add sub-goals to a paused or completed goal",
+        400,
+      );
+    }
+
+    const lastSubGoal = await SubGoal.findOne({
       goalId,
       userId,
-    }).sort({ order: 1 });
+    })
+      .sort({ order: -1 })
+      .select({ order: 1 });
 
-    const nextOrder = existingSubGoals.length + 1;
+    const nextOrder = lastSubGoal ? lastSubGoal.order + 1 : 1;
 
-    const status = existingSubGoals.length === 0 ? "in_progress" : "pending";
+    const existingInProgress = await SubGoal.exists({
+      goalId,
+      userId,
+      status: "in_progress",
+    });
+
+    const status = existingInProgress ? "pending" : "in_progress";
 
     const subGoal = await SubGoal.create({
       title,
@@ -68,7 +83,6 @@ export const getSubGoals = async (
 ): Promise<void> => {
   try {
     const { goalId } = req.params;
-
     const userId = res.locals.userId as string;
 
     const goal = await Goal.findOne({
@@ -105,7 +119,6 @@ export const getSubGoalById = async (
 ): Promise<void> => {
   try {
     const { goalId, subGoalId } = req.params;
-
     const userId = res.locals.userId as string;
 
     const subGoal = await SubGoal.findOne({
@@ -115,7 +128,7 @@ export const getSubGoalById = async (
     });
 
     if (!subGoal) {
-      throw new AppError("Sub goal not found", 404);
+      throw new AppError("Sub-goal not found", 404);
     }
 
     res.status(200).json({
@@ -141,7 +154,6 @@ export const updateSubGoal = async (
 ): Promise<void> => {
   try {
     const { goalId, subGoalId } = req.params;
-
     const userId = res.locals.userId as string;
 
     const goal = await Goal.findOne({
@@ -151,6 +163,13 @@ export const updateSubGoal = async (
 
     if (!goal) {
       throw new AppError("Goal not found", 404);
+    }
+
+    if (goal.status !== "active") {
+      throw new AppError(
+        "Cannot update sub-goals under a paused or completed goal",
+        400,
+      );
     }
 
     const updatedSubGoal = await SubGoal.findOneAndUpdate(
@@ -159,30 +178,29 @@ export const updateSubGoal = async (
         goalId,
         userId,
       },
-
       {
         $set: req.body,
       },
-
       {
         returnDocument: "after",
         runValidators: true,
       },
     );
 
-    if (!updateSubGoal) {
-      throw new AppError(" sub-goal not found", 404);
+    if (!updatedSubGoal) {
+      throw new AppError("Sub-goal not found", 404);
     }
 
     res.status(200).json({
       success: true,
-      message: "sub-goal updated successfully",
-      data: updateSubGoal,
+      message: "Sub-goal updated successfully",
+      data: updatedSubGoal,
     });
   } catch (error) {
     next(error);
   }
 };
+
 
 export const deleteSubGoal = async (
   req: Request<{ goalId: string; subGoalId: string }>,
@@ -191,32 +209,90 @@ export const deleteSubGoal = async (
 ): Promise<void> => {
   try {
     const { goalId, subGoalId } = req.params;
-
     const userId = res.locals.userId as string;
 
-    const goal = await Goal.findOne({
-      _id: goalId,
-      userId,
-    });
+    const session = await mongoose.startSession();
 
-    if (!goal) {
-      throw new AppError("Goal not found", 404);
+    try {
+      await session.withTransaction(async () => {
+        const goal = await Goal.findOne({
+          _id: goalId,
+          userId,
+        }).session(session);
+
+        if (!goal) {
+          throw new AppError("Goal not found", 404);
+        }
+
+        if (goal.status !== "active") {
+          throw new AppError(
+            "Cannot delete sub-goals under a paused or completed goal",
+            400,
+          );
+        }
+
+        const subGoal = await SubGoal.findOne({
+          _id: subGoalId,
+          goalId,
+          userId,
+        }).session(session);
+
+        if (!subGoal) {
+          throw new AppError("Sub-goal not found", 404);
+        }
+
+        if (subGoal.status === "completed") {
+          throw new AppError("Completed sub-goals cannot be deleted", 400);
+        }
+
+        const wasInProgress = subGoal.status === "in_progress";
+
+        await SubGoal.deleteOne({
+          _id: subGoalId,
+          goalId,
+          userId,
+        }).session(session);
+
+        const remainingSubGoals = await SubGoal.find({
+          goalId,
+          userId,
+        })
+          .sort({ order: 1 })
+          .session(session);
+
+        if (wasInProgress && remainingSubGoals.length > 0) {
+          const nextSubGoal = remainingSubGoals.find(
+            (item) => item.status === "pending",
+          );
+
+          if (nextSubGoal) {
+            nextSubGoal.status = "in_progress";
+            await nextSubGoal.save({ session });
+          }
+        }
+
+        // Temporarily move existing order values to negative numbers.
+        for (const item of remainingSubGoals) {
+          item.order = -item.order;
+          await item.save({ session });
+        }
+
+        // Reassign consecutive order values.
+        for (let index = 0; index < remainingSubGoals.length; index++) {
+          const item = remainingSubGoals[index];
+
+          item.order = index + 1;
+          await item.save({ session });
+        }
+      });
+
+      res.status(200).json({
+        success: true,
+        message: "Sub-goal deleted successfully",
+      });
+    } finally {
+      await session.endSession();
     }
-
-    const deletedSubGoal = await SubGoal.findOneAndDelete({
-      _id: subGoalId,
-      goalId,
-      userId,
-    });
-
-    if (!deletedSubGoal) {
-      throw new AppError("Sub-goal not found", 404);
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Sub-goal deleted successfully",
-    });
   } catch (error) {
     next(error);
   }
@@ -224,86 +300,92 @@ export const deleteSubGoal = async (
 
 
 export const completeSubGoal = async (
-    req: Request<{
-        goalId: string
-        subGoalId: string
-    }>,
-    res: Response,
-    next: NextFunction,
+  req: Request<{
+    goalId: string;
+    subGoalId: string;
+  }>,
+  res: Response,
+  next: NextFunction,
 ): Promise<void> => {
+  try {
+    const { goalId, subGoalId } = req.params;
+    const userId = res.locals.userId as string;
+
     const session = await mongoose.startSession();
 
     try {
-        const { goalId, subGoalId } = req.params
+      let completedSubGoal;
 
-        const userId = res.locals.userId as string
+      await session.withTransaction(async () => {
+        const goal = await Goal.findOne({
+          _id: goalId,
+          userId,
+        }).session(session);
 
-        let completedSubGoal
+        if (!goal) {
+          throw new AppError("Goal not found", 404);
+        }
 
-        await session.withTransaction(async () => {
-            const goal = await Goal.findOne({
-                _id: getGoalById,
-                userId,
-            }).session(session)
+        if (goal.status !== "active") {
+          throw new AppError("Goal is not active", 400);
+        }
 
+        const subGoal = await SubGoal.findOne({
+          _id: subGoalId,
+          goalId,
+          userId,
+          status: "in_progress",
+        }).session(session);
 
-            if(!goal){
-                throw new AppError("Goal not found", 404)
-            }
+        if (!subGoal) {
+          throw new AppError(
+            "Sub-goal not found or is not currently in progress",
+            400,
+          );
+        }
 
-            if(goal.status !== "active") {
-                throw new AppError("Goal is not active", 400)
-            }
+        subGoal.status = "completed";
+        subGoal.completedAt = new Date();
 
-            const subGoal = await SubGoal.findOne({
-                _id: subGoalId,
-                goalId,
-                userId,
-                status: "in_progress",
-            }).session(session)
+        await subGoal.save({ session });
 
-            if(!subGoal) {
-                throw new AppError("Sub-goal not found or is not currently in progress", 400,)
-            }
+        const nextSubGoal = await SubGoal.findOne({
+          goalId,
+          userId,
+          status: "pending",
+          order: { $gt: subGoal.order },
+        })
+          .sort({ order: 1 })
+          .session(session);
 
-            subGoal.status = "completed"
-            subGoal.completedAt = new Date()
+        if (nextSubGoal) {
+          nextSubGoal.status = "in_progress";
+          await nextSubGoal.save({ session });
+        } else {
+          const remainingSubGoals = await SubGoal.countDocuments({
+            goalId,
+            userId,
+            status: { $ne: "completed" },
+          }).session(session);
 
-            await subGoal.save({session})
+          if (remainingSubGoals === 0) {
+            goal.status = "completed";
+            await goal.save({ session });
+          }
+        }
 
-            const nextSubGoal = await SubGoal.findOne({
-                goalId,
-                userId,
-                status: "pending",
-                order: { $gt: subGoal.order},
-            }).sort({order:1}).session(session)
-       if (nextSubGoal) {
-                nextSubGoal.status = "in_progress";
-                await nextSubGoal.save({ session });
-            } else {
-                const remainingSubGoals = await SubGoal.countDocuments({
-                    goalId,
-                    userId,
-                    status: { $ne: "completed" },
-                }).session(session);
+        completedSubGoal = subGoal;
+      });
 
-                if (remainingSubGoals === 0) {
-                    goal.status = "completed";
-                    await goal.save({ session });
-                }
-            }
-
-            completedSubGoal = subGoal;
-        });
-
-        res.status(200).json({
-            success: true,
-            message: "Sub-goal completed successfully",
-            data: completedSubGoal,
-        });
-    } catch (error) {
-        next(error);
+      res.status(200).json({
+        success: true,
+        message: "Sub-goal completed successfully",
+        data: completedSubGoal,
+      });
     } finally {
-        await session.endSession();
+      await session.endSession();
     }
+  } catch (error) {
+    next(error);
+  }
 };
