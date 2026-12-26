@@ -13,6 +13,7 @@ import { connectDB } from "./config/db.js";
 import authRoutes from "./routes/auth.routes.js"
 import cookieParser from "cookie-parser";
 import goalRoutes from "./routes/goal.routes.js"
+import subGoalRoutes from "./routes/subGoal.routes.js"
 
 const app = express();
 
@@ -41,6 +42,7 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes)
 app.use("/api/goals", goalRoutes)
+app.use("/api/goals", subGoalRoutes)
 
 
 app.use(notFound);
